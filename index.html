@@ -1095,18 +1095,20 @@ const IMP_COLS=[
   ["row","מספר שורה","מספר לשורה, כדי שתתי-משימות בקובץ יוכלו להפנות אליה. שורה שמתחילה ב-# לא נקלטת"],
   ["type","רמה","Epic / Task / Sub-task (ריק = Task)"],
   ["code","קוד Epic","רק ל-Epic: 2–5 אותיות לועזיות, למשל AMK"],
-  ["parent","הורה","קוד קיים (למשל APS או APS-1) או מספר שורה מהקובץ"],
+  ["parent","הורה","קוד קיים (APS-1), קוד Epic חדש מהקובץ, מספר שורה או שם יחידה מהקובץ"],
   ["title","שם",""],["desc","אפיון",""],["dod","הגדרת סיום",""],
   ["owner","אחראי","שרון / ליאם / יובל / עידו"],["prio","עדיפות","P1 / P2 / P3"],
   ["start","תאריך התחלה","למשל 21.12.2026 (ריק = היום)"],["due","דד-ליין","למשל 31.12.2026"],
   ["dueType","סוג הדד-ליין","קשיח / רך / תלוי"],["dueWhy","למה התאריך הזה",""],
   ["area","Area","שם קיים, למשל שיווק (ריק = ניהול; שם חדש נוסף לרשימה)"],
   ["sprint","בספרינט הנוכחי","כן / לא (ריק = לפי הדד-ליין)"],
-  ["checklist","צ'קליסט","פריטים מופרדים ב-|"]
+  ["checklist","צ'קליסט","פריטים מופרדים ב-|"],
+  ["blockedBy","Blocked by","היחידה שחוסמת: קוד קיים, מספר שורה או שם יחידה מהקובץ"]
 ];
+const IMP_ALIAS={row:["מס'","#","שורה"],type:["סוג"],code:["קוד"],parent:["parent"],title:["כותרת","שם היחידה"],owner:["owner"],due:["due"],blockedBy:["חסום על ידי","blocked","תלוי ב"]};
 function impTemplate(){
   const q=s=>/[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;
-  const ex=["# דוגמה","Task","","APS","ראיון עם 5 שליחים","שיחות קצרות על בעיות מסירה","5 סיכומי ראיון בדרייב","ליאם","P2","21.12.2026","31.12.2026","רך","לפני סוף הספרינט","מחקר","כן","לגייס שליחים | לקבוע מועדים | לסכם"];
+  const ex=["# דוגמה","Task","","APS","ראיון עם 5 שליחים","שיחות קצרות על בעיות מסירה","5 סיכומי ראיון בדרייב","ליאם","P2","21.12.2026","31.12.2026","רך","לפני סוף הספרינט","מחקר","כן","לגייס שליחים | לקבוע מועדים | לסכם",""];
   const csv="﻿"+[IMP_COLS.map(c=>c[1]),ex].map(r=>r.map(q).join(",")).join("\r\n")+"\r\n";
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="addrio-tasks-template.csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
 }
@@ -1125,9 +1127,11 @@ function impDate(s){s=String(s||"").trim();if(!s)return"";let m=s.match(/^(\d{4}
   m=s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);if(m){const y=m[3].length===2?"20"+m[3]:m[3];return`${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`}return null}
 function impPlan(rows){
   const head=rows[0].map(h=>h.trim());
-  const idx=IMP_COLS.map(([k,he])=>head.findIndex(h=>h===he||h.toLowerCase()===k.toLowerCase()));
+  const norm=s=>String(s).trim().toLowerCase();
+  const idx=IMP_COLS.map(([k,he])=>head.findIndex(h=>[he,k,...(IMP_ALIAS[k]||[])].some(n=>norm(n)===norm(h))));
+  const epicCol=head.findIndex(h=>norm(h)==="epic");
   if(idx[4]<0)return{err:`לא נמצאה עמודת "שם". כדאי להוריד את התבנית ולמלא אותה.`};
-  const recs=rows.slice(1).map((r,i)=>{const o={line:i+2};IMP_COLS.forEach(([k],j)=>o[k]=idx[j]<0?"":String(r[idx[j]]??"").trim());return o})
+  const recs=rows.slice(1).map((r,i)=>{const o={line:i+2};IMP_COLS.forEach(([k],j)=>o[k]=idx[j]<0?"":String(r[idx[j]]??"").trim());if(!o.parent&&epicCol>=0)o.parent=String(r[epicCol]??"").trim();return o})
     .filter(o=>!o.row.startsWith("#")&&!o.title.startsWith("#")&&Object.entries(o).some(([k,v])=>k!=="line"&&v));
   if(!recs.length)return{err:"לא נמצאו שורות לייבוא בקובץ."};
   if(recs.length>300)return{err:`בקובץ ${recs.length} שורות. אפשר לייבא עד 300 בפעם אחת.`};
@@ -1135,7 +1139,10 @@ function impPlan(rows){
   const DT={"קשיח":"hard","רך":"soft","תלוי":"dep",hard:"hard",soft:"soft",dep:"dep"};
   const ownerOf=s=>{s=s.toLowerCase();return Object.keys(PEOPLE).find(k=>k===s||PEOPLE[k].name===s||PEOPLE[k].email===s)||""};
   const byRow={},newCodes=new Set(),next={};
-  recs.forEach(o=>{o.type=TYPES[o.type.toLowerCase().replace(/\s/g,"")];if(o.row)byRow[o.row]=o});
+  const byTitle={},byCode={},dupT=new Set();
+  recs.forEach(o=>{o.type=TYPES[o.type.toLowerCase().replace(/\s/g,"")];if(o.row)byRow[o.row]=o;const k=norm(o.title);if(k){if(byTitle[k])dupT.add(k);byTitle[k]=o}if(o.type==="epic"&&o.code)byCode[o.code.toUpperCase()]=o});
+  // a reference in the file: row number, the code of an Epic created in this file, or a unit title from this file
+  const inFile=(ref,self)=>{const r=byRow[ref]||byCode[ref.toUpperCase()]||(!dupT.has(norm(ref))&&byTitle[norm(ref)]);return r&&r!==self?r:null};
   const order=[...recs.filter(o=>o.type==="epic"),...recs.filter(o=>o.type==="task"),...recs.filter(o=>o.type==="sub"),...recs.filter(o=>!o.type)];
   const find=c=>U.find(u=>u.code===c);
   for(const o of order){
@@ -1152,9 +1159,9 @@ function impPlan(rows){
     let par=null;
     if(o.type==="epic"){const c=o.code.toUpperCase();if(!/^[A-Z]{2,5}$/.test(c)){miss.push("קוד Epic")}else if(find(c)||newCodes.has(c)){bad.push(`הקוד ${c} כבר תפוס`);miss.push("קוד Epic")}else{o.codeV=c;newCodes.add(c)}}
     else if(!o.parent)miss.push("שיוך להורה");
-    else{const ref=byRow[o.parent];
-      if(ref&&ref!==o){if(ref.result==="unit")par=ref.unit;else{miss.push("שיוך להורה");bad.push(ref.result?`ההורה (שורה ${o.parent}) לא נקלט כיחידה`:`ההורה (שורה ${o.parent}) צריך להופיע ברמה גבוהה יותר`)}}
-      else{par=find(o.parent.toUpperCase())||null;if(!par){miss.push("שיוך להורה");bad.push(`ההורה ${o.parent} לא קיים`)}}
+    else{const ex=find(o.parent.toUpperCase()),ref=ex?null:inFile(o.parent,o);
+      if(ref){if(ref.result==="unit")par=ref.unit;else{miss.push("שיוך להורה");bad.push(ref.result?`ההורה "${o.parent}" (שורה ${ref.line}) נשמר כטיוטה, לכן גם זו`:`ההורה "${o.parent}" (שורה ${ref.line}) צריך להיות ברמה גבוהה יותר`)}}
+      else{par=ex||null;if(!par){miss.push("שיוך להורה");bad.push(dupT.has(norm(o.parent))?`יש בקובץ כמה יחידות בשם "${o.parent}". כדאי להפנות במספר שורה`:`ההורה "${o.parent}" לא נמצא, לא במערכת ולא בקובץ`)}}
       if(par&&o.type==="task"&&par.type!=="epic"){bad.push(`Task צריך הורה מסוג Epic, ו-${par.code} הוא לא`);miss.push("שיוך להורה");par=null}
       if(par&&o.type==="sub"&&par.type!=="task"){bad.push(`Sub-task צריך הורה מסוג Task, ו-${par.code} הוא לא`);miss.push("שיוך להורה");par=null}}
     if(par){const ep=par.type==="epic"?par:find(par.epic)||(recs.find(r=>r.unit&&r.unit.code===par.epic)||{}).unit;
@@ -1169,6 +1176,12 @@ function impPlan(rows){
     o.result="unit";o.notes=o.newArea?[`Area חדש: ${o.area}`]:[];
     o.unit={code:cd,type:o.type,epic:o.ep?o.ep.code:cd,parent:o.par?o.par.code:null,title:o.title,desc:o.desc,dod:o.dod,owner:o.ownerK,prio:o.prioV,start:o.startV,due:o.dueV,dueType:o.dtV||"soft",dueWhy:o.dueWhy,area:o.areaK,status:"todo",path:[...ORDER],deliverable:o.type==="epic"?o.dod:"",sprint:o.type!=="epic"&&o.sprintV?SPRINT.n:0,created:now(),by:me,checklist:o.cl,comments:[],history:[]};
   }
+  // Blocked by is resolved after every row has its code, so it may point to any row in the file
+  for(const o of recs){if(!o.blockedBy||o.result==="skip")continue;
+    const ex=find(o.blockedBy.toUpperCase()),ref=ex?null:inFile(o.blockedBy,o),b=ex||(ref&&ref.result==="unit"?ref.unit:null);
+    if(b&&o.result==="unit"&&o.type!=="epic"){o.unit.blockedBy=b.code;o.notes.push(`Blocked by ${b.code}`)}
+    else if(b)o.blockedByCode=b.code;
+    else o.notes=[...(o.notes||[]),ref?`ה-Blocked by (שורה ${ref.line}) לא נקלט כיחידה, לכן לא נקשר`:`Blocked by "${o.blockedBy}" לא נמצא, לכן לא נקשר`]}
   return{recs};
 }
 function importUnits(){
