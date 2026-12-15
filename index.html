@@ -466,6 +466,7 @@ const days=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
 const isOver=u=>u.due&&u.status!=="done"&&u.state!=="nr"&&u.due<TODAY;
 const isSoon=u=>u.due&&u.status!=="done"&&!isOver(u)&&days(TODAY,u.due)<=2;
 const kids=c=>U.filter(u=>u.parent===c);
+const bbs=u=>[].concat(u.blockedBy||[]).filter(Boolean); // one code (older units) or a list of codes
 const desc=c=>U.filter(u=>u.epic===c&&u.code!==c);
 const acol=c=>c.startsWith("--")?`var(${c})`:c;
 const areaVar=a=>acol((AREAS[a]||AREAS.mgmt)[1]);
@@ -614,7 +615,7 @@ function vTeam(){
 function vSprint(){
   const sp=U.filter(inSp);
   return `<div class="filters"><span style="color:var(--muted);font-size:14px">תצוגת תכנון הספרינט, בסגנון דף "המשימות הדחופות": כרטיס לכל אדם עם המשימות שלו לשבוע.</span><span style="flex:1"></span>${can()?`<button class="btn" id="plan">תכנון ספרינט חדש</button><button class="btn pri" id="closesp">סגירת ספרינט</button>`:""}</div>
-  <div class="grid4">${Object.entries(PEOPLE).map(([k,p])=>{const l=sp.filter(u=>u.owner===k);return `<section class="pcard"><h3>${av(k)}${p.name}</h3><div class="role">${p.role}</div><div class="mini">${l.map(u=>`<button data-open="${u.code}"><span class="tag ${ST[u.status][1]}" style="padding:0 6px">${u.status==="done"?"✓":""}</span><div class="mt"><b>${esc(u.title)}</b><span>${code(u.code)}${u.blockedBy?" · תלוי ב-"+u.blockedBy:""}</span></div>${dueH(u)}</button>`).join("")||'<div class="empty" style="padding:10px">אין משימות בספרינט</div>'}</div></section>`}).join("")}</div>`;
+  <div class="grid4">${Object.entries(PEOPLE).map(([k,p])=>{const l=sp.filter(u=>u.owner===k);return `<section class="pcard"><h3>${av(k)}${p.name}</h3><div class="role">${p.role}</div><div class="mini">${l.map(u=>`<button data-open="${u.code}"><span class="tag ${ST[u.status][1]}" style="padding:0 6px">${u.status==="done"?"✓":""}</span><div class="mt"><b>${esc(u.title)}</b><span>${code(u.code)}${bbs(u).length?" · תלוי ב-"+bbs(u).join(", "):""}</span></div>${dueH(u)}</button>`).join("")||'<div class="empty" style="padding:10px">אין משימות בספרינט</div>'}</div></section>`}).join("")}</div>`;
 }
 function vDash(){
   const t=U.filter(u=>u.type!=="epic");
@@ -705,7 +706,7 @@ function drawDrawer(){
       <dt>דד-ליין</dt><dd>${dueH(u)} <span class="tag t-draft" style="border-style:solid">${DUE_TYPE[u.dueType]||"—"}</span> ${can()?`<button class="btn ghost" id="mvd" style="font-size:12px">הזזה ${kb("D")}</button>`:""}</dd>
       <dt>מהות הדד-ליין</dt><dd style="font-size:13px">${esc(u.dueWhy)||'<span style="color:var(--faint)">—</span>'}</dd>
       <dt>Area</dt><dd>${areaTag(u.area)}${(u.areas2||[]).map(a=>areaTag(a,1)).join("")}</dd>
-      ${u.blockedBy?`<dt>Blocked by</dt><dd><a href="#" data-open="${esc(u.blockedBy)}">${code(u.blockedBy)}</a> ${esc(get(u.blockedBy)?.title||"")}</dd>`:""}
+      ${bbs(u).length?`<dt>Blocked by</dt><dd>${bbs(u).map(b=>`<div><a href="#" data-open="${esc(b)}">${code(b)}</a> ${esc(get(b)?.title||"")}</div>`).join("")}</dd>`:""}
       ${!isE&&inSp(u)?`<dt>ספרינט</dt><dd>${spL()}</dd>`:""}
       <dt>תיקיית דרייב</dt><dd>${(()=>{let d=u,seen=0;while(d&&!d.drive&&seen++<5)d=get(d.parent||(d.code!==d.epic?d.epic:""));return d&&d.drive?`<a href="${esc(d.drive)}" target="_blank" rel="noopener" style="color:var(--pink-ink);font-weight:600;text-decoration:none">📁 ${esc(d.code)} — ${esc(d.title)}</a>${d!==u?' <span style="color:var(--faint);font-size:12px">(התיקייה של '+esc(d.code)+')</span>':''}`:'<span style="color:var(--faint)">—</span>'})()}</dd>
     </dl></div>
@@ -994,7 +995,7 @@ function editUnit(){
     ${clField("e",u.checklist)}
     <div class="row2"><label class="fld"><span>Area ראשי</span><select id="e-area">${Object.entries(AREAS).map(([k,a])=>`<option value="${k}"${u.area===k?" selected":""}>${esc(a[0])}</option>`).join("")}</select></label>
       ${isE?"":`<label class="fld"><span>מצב</span><select id="e-state"><option value="">רגיל</option>${Object.entries(STATES).map(([k,s])=>`<option value="${k}"${u.state===k?" selected":""}>${s[0]}</option>`).join("")}</select></label>`}</div>
-    ${isE?"":`<label class="fld"><span>Blocked by</span><select id="e-bb"><option value="">אין</option>${others.map(x=>`<option value="${x.code}"${u.blockedBy===x.code?" selected":""}>${x.code} · ${esc(x.title)}</option>`).join("")}</select></label>
+    ${isE?"":`<label class="fld"><span>Blocked by <em style="font-weight:400;color:var(--faint);font-style:normal">(אפשר לבחור כמה. במחשב: ⌘/Ctrl + לחיצה)</em></span><select id="e-bb" multiple size="5">${others.map(x=>`<option value="${x.code}"${bbs(u).includes(x.code)?" selected":""}>${x.code} · ${esc(x.title)}</option>`).join("")}</select></label>
     <div class="fld"><span>מסלול ל-Done</span><div class="paths">${ORDER.map(s=>`<label><input type="checkbox" class="e-path" value="${s}" ${(u.path||ORDER).includes(s)?"checked":""} ${s==="todo"||s==="done"||s===u.status?"disabled":""}> ${ST[s][0]}</label>`).join("")}</div></div>
     <label class="fld" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="e-sp" ${inSp(u)?"checked":""}> <span>בספרינט הנוכחי (${spL()})</span></label>`}
     <label class="fld"><span>קישור לתיקיית דרייב</span><input id="e-drive" dir="ltr" value="${esc(u.drive||"")}" placeholder="https://drive.google.com/…"></label>
@@ -1021,7 +1022,7 @@ function editUnit(){
     {const ncl=clRead("e",u.checklist);if(J0(ncl)!==J0(u.checklist||null)){u.checklist=ncl;ch.push("checklist")}}
     set("title",v("#e-title"));set("desc",v("#e-desc"));set("dod",v("#e-dod"));if(isE)set("deliverable",v("#e-deliv"));
     set("start",v("#e-start"));set("dueType",v("#e-dt"));set("dueWhy",v("#e-dw"));set("area",v("#e-area"));set("drive",v("#e-drive"));
-    if(!isE){set("state",v("#e-state")||null);set("blockedBy",v("#e-bb")||null);
+    if(!isE){set("state",v("#e-state")||null);{const nb=[...$("#e-bb").selectedOptions].map(o=>o.value);if(nb.join()!==bbs(u).join()){u.blockedBy=nb.length>1?nb:(nb[0]||null);ch.push("blockedBy")}}
       const path=ORDER.filter(s=>{const c=document.querySelector(`.e-path[value="${s}"]`);return c.checked||c.disabled&&(u.path||ORDER).includes(s)||s===u.status});if(path.join()!==(u.path||ORDER).join()){u.path=path;ch.push("path")}
       const spv=$("#e-sp").checked?SPRINT.n:0;if((inSp(u)?SPRINT.n:0)!==spv){u.sprint=spv;ch.push("sprint")}}
     if(ch.length)(u.history=u.history||[]).push([now(),me,"ערך את היחידה ("+ch.length+" שדות)",""]);
@@ -1072,7 +1073,7 @@ function resetAll(){
 function exportCsv(){
   const fr=filtered();const ep=U.filter(u=>u.type==="epic"&&(!F.epic||u.code===F.epic));const rows=[...ep,...fr];const q=x=>`"${String(x??"").replace(/"/g,'""')}"`;
   const head=["קוד","רמה","שם","Epic","הורה","סטטוס","מצב","Blocked by","עדיפות","אחראי","Area","התחלה","דד-ליין","סוג דד-ליין","למה התאריך","בספרינט","אפיון","הגדרת סיום","תוצר סיום","רשימה"];
-  const lines=[head.map(q).join(","),...rows.map(u=>[u.code,{epic:"Epic",task:"Task",sub:"Sub-task"}[u.type],u.title,u.epic,u.parent||"",u.type==="epic"?"":ST[u.status]?.[0],u.state?STATES[u.state][0]:"",u.blockedBy||"",u.prio,PEOPLE[u.owner]?.name,AREAS[u.area]?.[0],u.start,u.due,DUE_TYPE[u.dueType]||"",u.dueWhy,inSp(u)?"כן":"",u.desc,u.dod,u.deliverable||"",u.checklist?(u.checklist.style==="steps"?"סדר פעולות: ":"צ'קליסט: ")+u.checklist.items.map(i=>(i[1]?"✓ ":"")+i[0]).join(" | "):""].map(q).join(","))];
+  const lines=[head.map(q).join(","),...rows.map(u=>[u.code,{epic:"Epic",task:"Task",sub:"Sub-task"}[u.type],u.title,u.epic,u.parent||"",u.type==="epic"?"":ST[u.status]?.[0],u.state?STATES[u.state][0]:"",bbs(u).join(" | "),u.prio,PEOPLE[u.owner]?.name,AREAS[u.area]?.[0],u.start,u.due,DUE_TYPE[u.dueType]||"",u.dueWhy,inSp(u)?"כן":"",u.desc,u.dod,u.deliverable||"",u.checklist?(u.checklist.style==="steps"?"סדר פעולות: ":"צ'קליסט: ")+u.checklist.items.map(i=>(i[1]?"✓ ":"")+i[0]).join(" | "):""].map(q).join(","))];
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"}));a.download=`addrio-tasks-${TODAY}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
   toast(`ירדו ${rows.length} שורות. הקובץ נפתח באקסל`);
 }
@@ -1103,7 +1104,7 @@ const IMP_COLS=[
   ["area","Area","שם קיים, למשל שיווק (ריק = ניהול; שם חדש נוסף לרשימה)"],
   ["sprint","בספרינט הנוכחי","כן / לא (ריק = לפי הדד-ליין)"],
   ["checklist","צ'קליסט","פריטים מופרדים ב-|"],
-  ["blockedBy","Blocked by","היחידה שחוסמת: קוד קיים, מספר שורה או שם יחידה מהקובץ"]
+  ["blockedBy","Blocked by","היחידות שחוסמות: קוד, מספר שורה או שם, כמה מופרדות ב-|"]
 ];
 const IMP_ALIAS={row:["מס'","#","שורה"],type:["סוג"],code:["קוד"],parent:["parent"],title:["כותרת","שם היחידה"],owner:["owner"],due:["due"],blockedBy:["חסום על ידי","blocked","תלוי ב"]};
 function impTemplate(){
@@ -1177,11 +1178,15 @@ function impPlan(rows){
     o.unit={code:cd,type:o.type,epic:o.ep?o.ep.code:cd,parent:o.par?o.par.code:null,title:o.title,desc:o.desc,dod:o.dod,owner:o.ownerK,prio:o.prioV,start:o.startV,due:o.dueV,dueType:o.dtV||"soft",dueWhy:o.dueWhy,area:o.areaK,status:"todo",path:[...ORDER],deliverable:o.type==="epic"?o.dod:"",sprint:o.type!=="epic"&&o.sprintV?SPRINT.n:0,created:now(),by:me,checklist:o.cl,comments:[],history:[]};
   }
   // Blocked by is resolved after every row has its code, so it may point to any row in the file
-  for(const o of recs){if(!o.blockedBy||o.result==="skip")continue;
-    const ex=find(o.blockedBy.toUpperCase()),ref=ex?null:inFile(o.blockedBy,o),b=ex||(ref&&ref.result==="unit"?ref.unit:null);
-    if(b&&o.result==="unit"&&o.type!=="epic"){o.unit.blockedBy=b.code;o.notes.push(`Blocked by ${b.code}`)}
-    else if(b)o.blockedByCode=b.code;
-    else o.notes=[...(o.notes||[]),ref?`ה-Blocked by (שורה ${ref.line}) לא נקלט כיחידה, לכן לא נקשר`:`Blocked by "${o.blockedBy}" לא נמצא, לכן לא נקשר`]}
+  // several blockers per row, separated by | or ; or a line break
+  for(const o of recs){if(!o.blockedBy||o.result==="skip")continue;const got=[];o.notes=o.notes||[];
+    for(const r of o.blockedBy.split(/[|;\n]/).map(x=>x.trim()).filter(Boolean)){
+      const ex=find(r.toUpperCase()),ref=ex?null:inFile(r,o),b=ex||(ref&&ref.result==="unit"?ref.unit:null);
+      if(b){if(!got.includes(b.code))got.push(b.code)}
+      else o.notes.push(ref?`Blocked by "${r}" (שורה ${ref.line}) לא נקלט כיחידה, לכן לא נקשר`:`Blocked by "${r}" לא נמצא, לכן לא נקשר`)}
+    if(!got.length)continue;
+    if(o.result==="unit"&&o.type!=="epic"){o.unit.blockedBy=got.length>1?got:got[0];o.notes.push(`Blocked by ${got.join(", ")}`)}
+    else if(o.result==="unit")o.notes.push("ל-Epic אין Blocked by, לכן לא נקשר")}
   return{recs};
 }
 function importUnits(){

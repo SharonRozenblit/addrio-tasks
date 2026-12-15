@@ -27,7 +27,7 @@ function view(D) {
   ].filter(Boolean).join(" | ");
   const full = u => ({
     code: u.code, level: TYPE[u.type], title: u.title, epic: u.epic, parent: u.parent || null,
-    status: u.type === "epic" ? null : ST[u.status], state: u.state ? STATES[u.state] : null, blockedBy: u.blockedBy || null,
+    status: u.type === "epic" ? null : ST[u.status], state: u.state ? STATES[u.state] : null, blockedBy: [].concat(u.blockedBy || []),
     priority: u.prio, owner: NAME[u.owner] || u.owner, area: area(u.area), secondaryAreas: (u.areas2 || []).map(area),
     start: u.start, due: u.due, dueType: u.dueType, whyThisDate: u.dueWhy, inCurrentSprint: !!inSp(u), overdue: over(u),
     description: u.desc, definitionOfDone: u.dod, deliverable: u.deliverable || null,
