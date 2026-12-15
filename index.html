@@ -533,7 +533,7 @@ function shell(inner){
       <button class="me" id="mebtn" aria-label="חשבון ומסכים">${PEOPLE[me].admin?'<span class="adm">מנהל</span>':""}<span>${PEOPLE[me].name}</span>${av(me)}</button>
     </div>
     <nav class="tabs gut" role="tablist">${VIEWS.map(([k,l,s])=>`<button class="tab" role="tab" data-v="${k}" aria-selected="${view===k}">${l}${k==="drafts"?` <span class="pill">${DRAFTS.length}</span>`:""}${s?`<span class="k">${MOD}G ${s}</span>`:""}</button>`).join("")}
-      <span class="sp"></span>${can()?`<button class="newbtn" id="newbtn">+ יחידה חדשה ${kb("C")}</button>`:""}</nav>
+      <span class="sp"></span>${can()?`<button class="btn" id="impbtn" style="align-self:center;border-radius:999px" title="ייבוא יחידות מקובץ CSV">⬆ ייבוא</button><button class="newbtn" id="newbtn">+ יחידה חדשה ${kb("C")}</button>`:""}</nav>
     ${CO("co-strip")}
       </header>
   ${["board","list","mine","team","sprint"].includes(view)?`<section class="sprint gut">
@@ -795,6 +795,7 @@ function newUnit(prefill={}){
     <div class="req-note" id="nunote">יחידה בלי כל שדות החובה נשמרת כטיוטה בלבד.</div>
   </div><div class="mf"><label class="note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="n-sp" ${prefill.due&&prefill.due<=SPRINT.end?"checked":""}> בספרינט הנוכחי</label><button type="button" class="btn" data-close>ביטול</button><button class="btn pri">שמירה</button></div></form>`});
   $("#n-type").onchange=e=>{const t=e.target.value;const s=$("#n-par");s.disabled=t==="epic";$("#n-code-w").hidden=t!=="epic";s.innerHTML=t==="sub"?U.filter(u=>u.type==="task").map(u=>`<option value="${u.code}">${u.code} · ${esc(u.title)}</option>`).join(""):`<option value="">בחירה</option>`+epics.map(e=>`<option value="${e.code}">${e.code} · ${esc(e.title)}</option>`).join("")};
+  if(prefill.imp){const m=prefill.imp;if(m.type&&m.type!=="task"){$("#n-type").value=m.type;$("#n-type").onchange({target:$("#n-type")})}if(m.type==="epic"&&m.code)$("#n-code").value=m.code;if(m.parent&&$(`#n-par option[value="${m.parent}"]`))$("#n-par").value=m.parent;if(m.prio)$("#n-prio").value=m.prio;if(m.start)$("#n-start").value=m.start;if(m.dueType)$("#n-dt").value=m.dueType;if(m.dueWhy)$("#n-dw").value=m.dueWhy}
   $("#n-sp").onchange=e=>{e.target.dataset.touched=1};
   const spSync=()=>{const c=$("#n-sp");if(c.dataset.touched)return;const d=$("#n-due").value;c.checked=$("#n-type").value!=="epic"&&!!d&&d<=SPRINT.end};
   $("#n-due").addEventListener("change",spSync);$("#n-due").addEventListener("input",spSync);$("#n-type").addEventListener("change",spSync);
@@ -886,6 +887,7 @@ document.addEventListener("click",e=>{
   if(t.closest("#scrim")||t.closest("#dx")){closeAll();return}
   if(t.closest("[data-close]")||t===$("#modal")){closeModal();return}
   if(t.closest("#newbtn")){newUnit();return}
+  if(t.closest("#impbtn")){importUnits();return}
   if(t.closest("#mvd")){moveDeadline();return}
   if(t.closest("#edu")){editUnit();return}
   if(t.closest("#addlink")){addLink();return}
@@ -1085,6 +1087,117 @@ function onRemote(){
   if(openCode&&$("#drawer").classList.contains("on")&&!(typing&&$("#drawer").contains(a)))drawDrawer();
 }
 render();
+
+/* ---------- import units from a CSV file ---------- */
+// Admins upload a CSV (template downloadable from the same window). Every row is checked like the
+// "יחידה חדשה" form: complete rows become units, incomplete ones become drafts, nothing is silently dropped.
+const IMP_COLS=[
+  ["row","מספר שורה","מספר לשורה, כדי שתתי-משימות בקובץ יוכלו להפנות אליה. שורה שמתחילה ב-# לא נקלטת"],
+  ["type","רמה","Epic / Task / Sub-task (ריק = Task)"],
+  ["code","קוד Epic","רק ל-Epic: 2–5 אותיות לועזיות, למשל AMK"],
+  ["parent","הורה","קוד קיים (למשל APS או APS-1) או מספר שורה מהקובץ"],
+  ["title","שם",""],["desc","אפיון",""],["dod","הגדרת סיום",""],
+  ["owner","אחראי","שרון / ליאם / יובל / עידו"],["prio","עדיפות","P1 / P2 / P3"],
+  ["start","תאריך התחלה","למשל 21.12.2026 (ריק = היום)"],["due","דד-ליין","למשל 31.12.2026"],
+  ["dueType","סוג הדד-ליין","קשיח / רך / תלוי"],["dueWhy","למה התאריך הזה",""],
+  ["area","Area","שם קיים, למשל שיווק (ריק = ניהול; שם חדש נוסף לרשימה)"],
+  ["sprint","בספרינט הנוכחי","כן / לא (ריק = לפי הדד-ליין)"],
+  ["checklist","צ'קליסט","פריטים מופרדים ב-|"]
+];
+function impTemplate(){
+  const q=s=>/[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;
+  const ex=["# דוגמה","Task","","APS","ראיון עם 5 שליחים","שיחות קצרות על בעיות מסירה","5 סיכומי ראיון בדרייב","ליאם","P2","21.12.2026","31.12.2026","רך","לפני סוף הספרינט","מחקר","כן","לגייס שליחים | לקבוע מועדים | לסכם"];
+  const csv="﻿"+[IMP_COLS.map(c=>c[1]),ex].map(r=>r.map(q).join(",")).join("\r\n")+"\r\n";
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="addrio-tasks-template.csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
+}
+function impParse(text){
+  text=text.replace(/^﻿/,"");
+  const first=text.split(/\r?\n/)[0]||"";const cnt=ch=>first.split(ch).length;
+  const d=cnt("\t")>cnt(",")&&cnt("\t")>cnt(";")?"\t":cnt(";")>cnt(",")?";":",";
+  const rows=[];let row=[],f="",inq=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(inq){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else inq=false}else f+=c;continue}
+    if(c==='"')inq=true;else if(c===d){row.push(f);f=""}else if(c==="\n"||c==="\r"){if(c==="\r"&&text[i+1]==="\n")i++;row.push(f);rows.push(row);row=[];f=""}else f+=c}
+  if(f||row.length){row.push(f);rows.push(row)}
+  return rows.filter(r=>r.some(x=>x.trim()));
+}
+function impDate(s){s=String(s||"").trim();if(!s)return"";let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);if(m)return`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`;
+  m=s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);if(m){const y=m[3].length===2?"20"+m[3]:m[3];return`${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`}return null}
+function impPlan(rows){
+  const head=rows[0].map(h=>h.trim());
+  const idx=IMP_COLS.map(([k,he])=>head.findIndex(h=>h===he||h.toLowerCase()===k.toLowerCase()));
+  if(idx[4]<0)return{err:`לא נמצאה עמודת "שם". כדאי להוריד את התבנית ולמלא אותה.`};
+  const recs=rows.slice(1).map((r,i)=>{const o={line:i+2};IMP_COLS.forEach(([k],j)=>o[k]=idx[j]<0?"":String(r[idx[j]]??"").trim());return o})
+    .filter(o=>!o.row.startsWith("#")&&!o.title.startsWith("#")&&Object.entries(o).some(([k,v])=>k!=="line"&&v));
+  if(!recs.length)return{err:"לא נמצאו שורות לייבוא בקובץ."};
+  if(recs.length>300)return{err:`בקובץ ${recs.length} שורות. אפשר לייבא עד 300 בפעם אחת.`};
+  const TYPES={epic:"epic",task:"task","sub-task":"sub",subtask:"sub",sub:"sub","":"task"};
+  const DT={"קשיח":"hard","רך":"soft","תלוי":"dep",hard:"hard",soft:"soft",dep:"dep"};
+  const ownerOf=s=>{s=s.toLowerCase();return Object.keys(PEOPLE).find(k=>k===s||PEOPLE[k].name===s||PEOPLE[k].email===s)||""};
+  const byRow={},newCodes=new Set(),next={};
+  recs.forEach(o=>{o.type=TYPES[o.type.toLowerCase().replace(/\s/g,"")];if(o.row)byRow[o.row]=o});
+  const order=[...recs.filter(o=>o.type==="epic"),...recs.filter(o=>o.type==="task"),...recs.filter(o=>o.type==="sub"),...recs.filter(o=>!o.type)];
+  const find=c=>U.find(u=>u.code===c);
+  for(const o of order){
+    const miss=[],bad=[];
+    if(!o.type){o.result="skip";o.notes=["רמה לא מוכרת. כותבים Epic, Task או Sub-task"];continue}
+    if(!o.title)miss.push("שם");if(!o.desc)miss.push("אפיון");if(!o.dod)miss.push("הגדרת סיום");
+    o.ownerK=ownerOf(o.owner);if(!o.ownerK){miss.push("אחראי");if(o.owner)bad.push(`אחראי לא מוכר: ${o.owner}`)}
+    o.prioV=o.prio.toUpperCase();if(!/^P[123]$/.test(o.prioV)){miss.push("עדיפות");if(o.prio)bad.push(`עדיפות לא מוכרת: ${o.prio}`);o.prioV=""}
+    o.startV=impDate(o.start)??null;if(o.startV===null){miss.push("תאריך התחלה");bad.push(`תאריך לא מובן: ${o.start}`);o.startV=""}else if(!o.startV)o.startV=TODAY;
+    o.dueV=impDate(o.due);if(!o.dueV){miss.push("דד-ליין");if(o.dueV===null)bad.push(`תאריך לא מובן: ${o.due}`);o.dueV=""}
+    o.dtV=DT[o.dueType]||"";if(o.dueType&&!o.dtV)bad.push(`סוג דד-ליין לא מוכר: ${o.dueType}`);
+    if(!o.dueWhy&&!o.dtV)miss.push("מהות הדד-ליין");
+    const ar=o.area?Object.entries(AREAS).find(([k,a])=>a[0]===o.area):["mgmt"];o.areaK=ar?ar[0]:"";o.newArea=!ar&&o.area;
+    let par=null;
+    if(o.type==="epic"){const c=o.code.toUpperCase();if(!/^[A-Z]{2,5}$/.test(c)){miss.push("קוד Epic")}else if(find(c)||newCodes.has(c)){bad.push(`הקוד ${c} כבר תפוס`);miss.push("קוד Epic")}else{o.codeV=c;newCodes.add(c)}}
+    else if(!o.parent)miss.push("שיוך להורה");
+    else{const ref=byRow[o.parent];
+      if(ref&&ref!==o){if(ref.result==="unit")par=ref.unit;else{miss.push("שיוך להורה");bad.push(ref.result?`ההורה (שורה ${o.parent}) לא נקלט כיחידה`:`ההורה (שורה ${o.parent}) צריך להופיע ברמה גבוהה יותר`)}}
+      else{par=find(o.parent.toUpperCase())||null;if(!par){miss.push("שיוך להורה");bad.push(`ההורה ${o.parent} לא קיים`)}}
+      if(par&&o.type==="task"&&par.type!=="epic"){bad.push(`Task צריך הורה מסוג Epic, ו-${par.code} הוא לא`);miss.push("שיוך להורה");par=null}
+      if(par&&o.type==="sub"&&par.type!=="task"){bad.push(`Sub-task צריך הורה מסוג Task, ו-${par.code} הוא לא`);miss.push("שיוך להורה");par=null}}
+    if(par){const ep=par.type==="epic"?par:find(par.epic)||(recs.find(r=>r.unit&&r.unit.code===par.epic)||{}).unit;
+      if(par.start&&o.startV&&o.startV<par.start)bad.push(`ההתחלה מוקדמת מזו של ${par.code} (${fmt(par.start)})`);
+      {const lim=par.type!=="epic"?par:ep;if(o.dueV&&lim&&lim.due&&o.dueV>lim.due)bad.push(`הדד-ליין מאוחר מזה של ${lim.code} (${fmt(lim.due)})`)}
+      o.par=par;o.ep=ep}
+    const cl=o.checklist?o.checklist.split("|").map(x=>x.trim()).filter(Boolean).map(t=>[t,0]):[];
+    o.cl=cl.length?{style:"bullets",items:cl}:null;
+    o.sprintV=/^(כן|yes|y|1|true|v|✓)$/i.test(o.sprint)?true:/^(לא|no|n|0|false)$/i.test(o.sprint)?false:(!!o.dueV&&o.dueV<=SPRINT.end);
+    if(miss.length||bad.length){o.result="draft";o.notes=[...new Set([...bad,...(miss.length?["חסר: "+[...new Set(miss)].join(", ")]:[])])];continue}
+    let cd;if(o.type==="epic")cd=o.codeV;else{const e=o.ep.code;if(next[e]==null)next[e]=Math.max(0,...U.filter(u=>u.epic===e&&u.code.includes("-")).map(u=>+u.code.split("-")[1]));cd=`${e}-${++next[e]}`}
+    o.result="unit";o.notes=o.newArea?[`Area חדש: ${o.area}`]:[];
+    o.unit={code:cd,type:o.type,epic:o.ep?o.ep.code:cd,parent:o.par?o.par.code:null,title:o.title,desc:o.desc,dod:o.dod,owner:o.ownerK,prio:o.prioV,start:o.startV,due:o.dueV,dueType:o.dtV||"soft",dueWhy:o.dueWhy,area:o.areaK,status:"todo",path:[...ORDER],deliverable:o.type==="epic"?o.dod:"",sprint:o.type!=="epic"&&o.sprintV?SPRINT.n:0,created:now(),by:me,checklist:o.cl,comments:[],history:[]};
+  }
+  return{recs};
+}
+function importUnits(){
+  if(!can()){toast("רק מנהלים יוצרים יחידות עבודה");return}
+  modal({h:`<div class="mh"><h3>ייבוא יחידות מקובץ CSV</h3></div><div class="mb">
+    <div class="req-note">1. מורידים את התבנית וממלאים שורה לכל יחידה (באקסל: שמירה בשם ← CSV UTF-8). 2. מעלים את הקובץ. 3. בודקים את התצוגה המקדימה ומאשרים. שורות שחסר בהן שדה חובה נשמרות כטיוטות.</div>
+    <div><button type="button" class="btn" id="imp-tpl">⬇ הורדת תבנית</button></div>
+    <label class="fld"><span>הקובץ</span><input type="file" id="imp-file" accept=".csv,.tsv,.txt,text/csv"></label>
+    <div id="imp-prev"></div>
+  </div><div class="mf"><span class="note" id="imp-sum"></span><button type="button" class="btn" data-close>ביטול</button><button type="button" class="btn pri" id="imp-go" disabled>ייבוא</button></div>`});
+  let plan=null,fname="";
+  $("#imp-tpl").onclick=impTemplate;
+  $("#imp-file").onchange=async e=>{const f=e.target.files[0];if(!f)return;fname=f.name;const buf=await f.arrayBuffer();let text;
+    try{text=new TextDecoder("utf-8",{fatal:true}).decode(buf)}catch(_){text=new TextDecoder("windows-1255").decode(buf)}
+    const p=impPlan(impParse(text));plan=null;$("#imp-go").disabled=true;$("#imp-sum").textContent="";
+    if(p.err){$("#imp-prev").innerHTML=`<div class="req-note" style="color:var(--over)">${esc(p.err)}</div>`;return}
+    plan=p.recs;const n=k=>plan.filter(o=>o.result===k).length;
+    const res=o=>o.result==="unit"?code(o.unit.code):o.result==="draft"?`<span class="tag t-draft">טיוטה</span>`:`<span class="tag t-nr">לא נקלט</span>`;
+    $("#imp-prev").innerHTML=`<div style="overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:46vh"><table><thead><tr><th>שורה</th><th>שם</th><th>תוצאה</th><th>הערות</th></tr></thead><tbody>${[...plan].sort((a,b)=>a.line-b.line).map(o=>`<tr><td>${o.line}</td><td>${esc(o.title||"—")}</td><td>${res(o)}</td><td style="font-size:13px;color:var(--muted)">${esc((o.notes||[]).join(" · "))}</td></tr>`).join("")}</tbody></table></div>`;
+    $("#imp-sum").textContent=`${n("unit")} יחידות · ${n("draft")} טיוטות${n("skip")?` · ${n("skip")} לא ייקלטו`:""}`;
+    $("#imp-go").disabled=!(n("unit")+n("draft"));$("#imp-go").textContent=`ייבוא ${n("unit")+n("draft")}`};
+  $("#imp-go").onclick=()=>{if(!plan)return;const t=now();let nu=0,nd=0;
+    for(const o of plan){
+      if(o.newArea&&o.result!=="skip")o.areaK=addArea(o.area);
+      if(o.result==="unit"){o.unit.area=o.areaK;o.unit.history.push([t,me,`נוצרה בייבוא מהקובץ ${fname}`,""]);U.push(o.unit);nu++}
+      if(o.result==="draft"){DRAFTS.unshift({id:"D"+Date.now().toString(36)+(nd++),title:o.title||"ללא שם",desc:o.desc,dod:o.dod,area:o.areaK||"mgmt",owner:o.ownerK,due:o.dueV,missing:o.notes,from:null,
+        imp:{type:o.type,code:o.codeV||o.code,parent:o.par?o.par.code:"",prio:o.prioV,start:o.startV,dueType:o.dtV,dueWhy:o.dueWhy},checklist:o.cl})}}
+    persist();closeModal();render();toast(`יובאו ${nu} יחידות${nd?` ו-${nd} טיוטות (בלשונית טיוטות)`:""}`)};
+}
 </script>
 <script type="module" src="sync.js"></script>
 </body>
