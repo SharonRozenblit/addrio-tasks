@@ -1142,7 +1142,7 @@ function impPlan(rows){
   const byTitle={},byCode={},dupT=new Set();
   recs.forEach(o=>{o.type=TYPES[o.type.toLowerCase().replace(/\s/g,"")];if(o.row)byRow[o.row]=o;const k=norm(o.title);if(k){if(byTitle[k])dupT.add(k);byTitle[k]=o}if(o.type==="epic"&&o.code)byCode[o.code.toUpperCase()]=o});
   // a reference in the file: row number, the code of an Epic created in this file, or a unit title from this file
-  const inFile=(ref,self)=>{const r=byRow[ref]||byCode[ref.toUpperCase()]||(!dupT.has(norm(ref))&&byTitle[norm(ref)]);return r&&r!==self?r:null};
+  const inFile=(ref,self)=>{const r=recs.find(x=>x.unit&&x.unit.code===ref.toUpperCase())||byRow[ref]||byCode[ref.toUpperCase()]||(!dupT.has(norm(ref))&&byTitle[norm(ref)]);return r&&r!==self?r:null};
   const order=[...recs.filter(o=>o.type==="epic"),...recs.filter(o=>o.type==="task"),...recs.filter(o=>o.type==="sub"),...recs.filter(o=>!o.type)];
   const find=c=>U.find(u=>u.code===c);
   for(const o of order){
