@@ -1117,12 +1117,13 @@ const IMP_COLS=[
   ["blockedBy","Blocked by","היחידות שחוסמות: קוד, מספר שורה או שם, כמה מופרדות ב-|"],
   ["upd","קוד לעדכון","ריק = יחידה חדשה. קוד קיים (PRE-2) = עדכון היחידה: רק תאים מלאים משנים, תא ריק משאיר את הקיים. מקף (-) ב-Blocked by או בצ'קליסט מוחק אותם"],
   ["comment","תגובה","תגובה שתתווסף ליחידה (חדשה או מעודכנת)"],
-  ["output","קישור לתוצר","שם | https://… (או רק כתובת). מתווסף לתוצרים"]
+  ["output","קישור לתוצר","שם | https://… (או רק כתובת). מתווסף לתוצרים"],
+  ["drive","תיקיית דרייב","קישור לתיקייה (https://drive.google.com/…). יחידה בלי תיקייה מציגה את של ההורה"]
 ];
 const IMP_ALIAS={row:["מס'","#","שורה"],type:["סוג"],code:["קוד"],parent:["parent"],title:["כותרת","שם היחידה"],owner:["owner"],due:["due"],blockedBy:["חסום על ידי","blocked","תלוי ב"]};
 function impTemplate(){
   const q=s=>/[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;
-  const ex=["# דוגמה","Task","","APS","ראיון עם 5 שליחים","שיחות קצרות על בעיות מסירה","5 סיכומי ראיון בדרייב","ליאם","P2","21.12.2026","31.12.2026","רך","לפני סוף הספרינט","מחקר","כן","לגייס שליחים | לקבוע מועדים | לסכם","","","",""];
+  const ex=["# דוגמה","Task","","APS","ראיון עם 5 שליחים","שיחות קצרות על בעיות מסירה","5 סיכומי ראיון בדרייב","ליאם","P2","21.12.2026","31.12.2026","רך","לפני סוף הספרינט","מחקר","כן","לגייס שליחים | לקבוע מועדים | לסכם","","","","",""];
   const ex2=["# דוגמה לעדכון","","","","","","","","","","15.01.2027","","","","","","","PRE-2","הדד-ליין הוזז אחרי הפגישה","",""];
   const csv="﻿"+[IMP_COLS.map(c=>c[1]),ex,ex2].map(r=>r.map(q).join(",")).join("\r\n")+"\r\n";
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="addrio-tasks-template.csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
@@ -1145,7 +1146,7 @@ function impPlan(rows){
   const norm=s=>String(s).trim().toLowerCase();
   const idx=IMP_COLS.map(([k,he])=>head.findIndex(h=>[he,k,...(IMP_ALIAS[k]||[])].some(n=>norm(n)===norm(h))));
   const epicCol=head.findIndex(h=>norm(h)==="epic");
-  if(idx[4]<0)return{err:`לא נמצאה עמודת "שם". כדאי להוריד את התבנית ולמלא אותה.`};
+  if(idx[4]<0&&idx[17]<0)return{err:`לא נמצאה עמודת "שם". כדאי להוריד את התבנית ולמלא אותה.`};
   const recs=rows.slice(1).map((r,i)=>{const o={line:i+2};IMP_COLS.forEach(([k],j)=>o[k]=idx[j]<0?"":String(r[idx[j]]??"").trim());if(!o.parent&&epicCol>=0)o.parent=String(r[epicCol]??"").trim();return o})
     .filter(o=>!o.row.startsWith("#")&&!o.title.startsWith("#")&&Object.entries(o).some(([k,v])=>k!=="line"&&v));
   if(!recs.length)return{err:"לא נמצאו שורות לייבוא בקובץ."};
@@ -1180,6 +1181,7 @@ function impPlan(rows){
     if(o.due){const v=impDate(o.due);if(v)put("due",v,"דד-ליין");else bad.push(`תאריך לא מובן: ${o.due}`)}
     if(o.dueType){const v=DT[o.dueType];if(v)put("dueType",v,"סוג הדד-ליין");else bad.push(`סוג דד-ליין לא מוכר: ${o.dueType}`)}
     if(o.dueWhy)put("dueWhy",o.dueWhy,"למה התאריך");
+    if(o.drive){if(/^https?:\/\//.test(o.drive))put("drive",o.drive,"תיקיית דרייב");else bad.push("תיקיית דרייב צריכה להתחיל ב-https://")}
     if(o.area){const ar=Object.entries(AREAS).find(([k,a])=>a[0]===o.area);if(ar)put("area",ar[0],"Area");else{o.newArea=o.area;names.push("Area")}}
     if(o.sprint&&u.type!=="epic"){const y=/^(כן|yes|y|1|true|v|✓)$/i.test(o.sprint),n=/^(לא|no|n|0|false)$/i.test(o.sprint);if(y||n)put("sprint",y?SPRINT.n:0,"ספרינט");else bad.push(`בספרינט: כן או לא, לא "${o.sprint}"`)}
     if(o.checklist==="-"){if(u.checklist)put("checklist",null,"צ'קליסט (הוסר)")}
@@ -1230,7 +1232,7 @@ function impPlan(rows){
     if(miss.length||bad.length){o.result="draft";o.notes=[...new Set([...bad,...(miss.length?["חסר: "+[...new Set(miss)].join(", ")]:[])])];continue}
     let cd;if(o.type==="epic")cd=o.codeV;else{const e=o.ep.code;if(next[e]==null)next[e]=Math.max(0,...U.filter(u=>u.epic===e&&u.code.includes("-")).map(u=>+u.code.split("-")[1]));cd=`${e}-${++next[e]}`}
     o.result="unit";o.notes=o.newArea?[`Area חדש: ${o.area}`]:[];
-    o.unit={code:cd,type:o.type,epic:o.ep?o.ep.code:cd,parent:o.par?o.par.code:null,title:o.title,desc:o.desc,dod:o.dod,owner:o.ownerK,prio:o.prioV,start:o.startV,due:o.dueV,dueType:o.dtV||"soft",dueWhy:o.dueWhy,area:o.areaK,status:"todo",path:[...ORDER],deliverable:o.type==="epic"?o.dod:"",sprint:o.type!=="epic"&&o.sprintV?SPRINT.n:0,created:now(),by:me,checklist:o.cl,comments:[],history:[]};
+    o.unit={code:cd,type:o.type,epic:o.ep?o.ep.code:cd,parent:o.par?o.par.code:null,title:o.title,desc:o.desc,dod:o.dod,owner:o.ownerK,prio:o.prioV,start:o.startV,due:o.dueV,dueType:o.dtV||"soft",dueWhy:o.dueWhy,area:o.areaK,status:"todo",path:[...ORDER],deliverable:o.type==="epic"?o.dod:"",sprint:o.type!=="epic"&&o.sprintV?SPRINT.n:0,created:now(),by:me,checklist:o.cl,comments:[],history:[],...(/^https?:\/\//.test(o.drive||"")?{drive:o.drive}:{})};
   }
   // Blocked by is resolved after every row has its code, so it may point to any row in the file
   // several blockers per row, separated by | or ; or a line break
