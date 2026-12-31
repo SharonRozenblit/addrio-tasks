@@ -1113,18 +1113,26 @@ const IMP_COLS=[
   ["dueType","סוג הדד-ליין","קשיח / רך / תלוי"],["dueWhy","למה התאריך הזה",""],
   ["area","Area","שם קיים, למשל שיווק (ריק = ניהול; שם חדש נוסף לרשימה)"],
   ["sprint","בספרינט הנוכחי","כן / לא (ריק = לפי הדד-ליין)"],
-  ["checklist","צ'קליסט","פריטים מופרדים ב-|"],
+  ["checklist","צ'קליסט","פריטים מופרדים ב-|. ✓ לפני פריט מסמן אותו כבוצע. ✓ לבד בתא מסמן את כל הצ'קליסט הקיים כבוצע"],
   ["blockedBy","Blocked by","היחידות שחוסמות: קוד, מספר שורה או שם, כמה מופרדות ב-|"],
   ["upd","קוד לעדכון","ריק = יחידה חדשה. קוד קיים (PRE-2) = עדכון היחידה: רק תאים מלאים משנים, תא ריק משאיר את הקיים. מקף (-) ב-Blocked by או בצ'קליסט מוחק אותם"],
   ["comment","תגובה","תגובה שתתווסף ליחידה (חדשה או מעודכנת)"],
   ["output","קישור לתוצר","שם | https://… (או רק כתובת). מתווסף לתוצרים"],
-  ["drive","תיקיית דרייב","קישור לתיקייה (https://drive.google.com/…). יחידה בלי תיקייה מציגה את של ההורה"]
+  ["drive","תיקיית דרייב","קישור לתיקייה (https://drive.google.com/…). יחידה בלי תיקייה מציגה את של ההורה"],
+  ["status","סטטוס","To Do / In Progress / In Review / Done (ריק = בלי שינוי; ביחידה חדשה ריק = To Do)"]
 ];
+const IMP_ST={"to do":"todo",todo:"todo","in progress":"prog",progress:"prog","in review":"rev",review:"rev",done:"done","לביצוע":"todo","בתהליך":"prog","בבדיקה":"rev","בוצע":"done","הושלם":"done"};
+const impStatus=s=>IMP_ST[String(s||"").trim().toLowerCase().replace(/\s+/g," ")]||null;
+// checklist cell: "✓ item" marks an item done; a lone "✓" marks every existing item done
+const impCl=(txt,old)=>{old=old||{};const t=String(txt).trim();
+  if(/^[✓✔v]$/i.test(t))return old.items&&old.items.length?Object.assign({},old,{items:old.items.map(i=>[i[0],1])}):undefined;
+  const items=t.split("|").map(x=>x.trim()).filter(Boolean).map(x=>{const d=/^[✓✔]\s*/.test(x),n=x.replace(/^[✓✔]\s*/,"");const m=(old.items||[]).find(i=>i[0]===n);return[n,d?1:m?m[1]:0]});
+  return items.length?Object.assign({},old.items?old:{style:"bullets"},{items}):null};
 const IMP_ALIAS={row:["מס'","#","שורה"],type:["סוג"],code:["קוד"],parent:["parent"],title:["כותרת","שם היחידה"],owner:["owner"],due:["due"],blockedBy:["חסום על ידי","blocked","תלוי ב"]};
 function impTemplate(){
   const q=s=>/[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;
-  const ex=["# דוגמה","Task","","APS","ראיון עם 5 שליחים","שיחות קצרות על בעיות מסירה","5 סיכומי ראיון בדרייב","ליאם","P2","21.12.2026","31.12.2026","רך","לפני סוף הספרינט","מחקר","כן","לגייס שליחים | לקבוע מועדים | לסכם","","","","",""];
-  const ex2=["# דוגמה לעדכון","","","","","","","","","","15.01.2027","","","","","","","PRE-2","הדד-ליין הוזז אחרי הפגישה","",""];
+  const ex=["# דוגמה","Task","","APS","ראיון עם 5 שליחים","שיחות קצרות על בעיות מסירה","5 סיכומי ראיון בדרייב","ליאם","P2","21.12.2026","31.12.2026","רך","לפני סוף הספרינט","מחקר","כן","לגייס שליחים | לקבוע מועדים | לסכם","","","","","",""];
+  const ex2=["# דוגמה לעדכון","","","","","","","","","","15.01.2027","","","","","","","PRE-2","הדד-ליין הוזז אחרי הפגישה","","",""];
   const csv="﻿"+[IMP_COLS.map(c=>c[1]),ex,ex2].map(r=>r.map(q).join(",")).join("\r\n")+"\r\n";
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="addrio-tasks-template.csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
 }
@@ -1185,8 +1193,8 @@ function impPlan(rows){
     if(o.area){const ar=Object.entries(AREAS).find(([k,a])=>a[0]===o.area);if(ar)put("area",ar[0],"Area");else{o.newArea=o.area;names.push("Area")}}
     if(o.sprint&&u.type!=="epic"){const y=/^(כן|yes|y|1|true|v|✓)$/i.test(o.sprint),n=/^(לא|no|n|0|false)$/i.test(o.sprint);if(y||n)put("sprint",y?SPRINT.n:0,"ספרינט");else bad.push(`בספרינט: כן או לא, לא "${o.sprint}"`)}
     if(o.checklist==="-"){if(u.checklist)put("checklist",null,"צ'קליסט (הוסר)")}
-    else if(o.checklist){const old=u.checklist||{};const items=o.checklist.split("|").map(x=>x.trim()).filter(Boolean).map(t=>{const m=(old.items||[]).find(i=>i[0]===t);return[t,m?m[1]:0]});
-      put("checklist",items.length?Object.assign({},old.items?old:{style:"bullets"},{items}):null,"צ'קליסט")}
+    else if(o.checklist){const v=impCl(o.checklist,u.checklist);if(v===undefined)bad.push("✓ לבד בצ'קליסט, אבל ליחידה אין צ'קליסט");else put("checklist",v,"צ'קליסט")}
+    if(o.status){const v=impStatus(o.status);if(!v)bad.push(`סטטוס לא מוכר: ${o.status}`);else if(u.type==="epic")bad.push("ל-Epic אין סטטוס");else if(!(u.path||ORDER).includes(v))bad.push(`${ST[v][0]} לא במסלול של ${u.code}`);else put("status",v,"סטטוס")}
     if(o.typeRaw&&TYPES[o.typeRaw.toLowerCase().replace(/\s/g,"")]!==u.type)bad.push("את הרמה אי אפשר לשנות בעדכון");
     if(o.parent&&o.parent.toUpperCase()!==(u.parent||u.epic||"").toUpperCase()&&u.type!=="epic")bad.push("את ההורה אי אפשר לשנות בעדכון. משנים בעריכה");
     const nu=Object.assign({},effOf(u),ch);
@@ -1202,6 +1210,10 @@ function impPlan(rows){
   for(const o of updRecs){if(o.result!=="upd"||!("start" in o.ch||"due" in o.ch))continue;const nu=effOf(o.unit),bad=[];
     for(const k of kids(o.unit.code).map(effOf)){if(k.due&&nu.due&&k.due>nu.due)bad.push(`${k.code} מסתיימת ב-${fmt(k.due)}, אחרי הדד-ליין החדש`);if(k.start&&nu.start&&k.start<nu.start)bad.push(`${k.code} מתחילה ב-${fmt(k.start)}, לפני ההתחלה החדשה`)}
     if(bad.length){o.result="skip";delete eff[o.unit.code];o.notes=[...bad,"השורה לא תעודכן"]}}
+  // Done needs every child closed, counting the children's new status from the same file
+  for(const o of updRecs){if(o.result!=="upd"||o.ch.status!=="done")continue;
+    const open=kids(o.unit.code).map(effOf).filter(k=>k.status!=="done"&&k.state!=="nr");
+    if(open.length){o.result="skip";delete eff[o.unit.code];o.notes=[`אי אפשר לסגור: ${open.map(k=>k.code).join(", ")} עדיין פתוחות`,"השורה לא תעודכן"]}}
   for(const o of order){
     if(o.upd)continue;
     const miss=[],bad=[];
@@ -1226,13 +1238,13 @@ function impPlan(rows){
       {const pe=effOf(par);if(pe.start&&o.startV&&o.startV<pe.start)bad.push(`ההתחלה מוקדמת מזו של ${par.code} (${fmt(pe.start)})`)}
       {const lim=effOf(par.type!=="epic"?par:ep);if(o.dueV&&lim&&lim.due&&o.dueV>lim.due)bad.push(`הדד-ליין מאוחר מזה של ${lim.code} (${fmt(lim.due)})`)}
       o.par=par;o.ep=ep}
-    const cl=o.checklist?o.checklist.split("|").map(x=>x.trim()).filter(Boolean).map(t=>[t,0]):[];
-    o.cl=cl.length?{style:"bullets",items:cl}:null;
+    o.cl=o.checklist&&!/^[✓✔v]$/i.test(o.checklist.trim())?impCl(o.checklist):null;
+    o.stV="todo";if(o.status){const v=impStatus(o.status);if(!v)bad.push(`סטטוס לא מוכר: ${o.status}`);else if(o.type!=="epic")o.stV=v}
     o.sprintV=/^(כן|yes|y|1|true|v|✓)$/i.test(o.sprint)?true:/^(לא|no|n|0|false)$/i.test(o.sprint)?false:(!!o.dueV&&o.dueV<=SPRINT.end);
     if(miss.length||bad.length){o.result="draft";o.notes=[...new Set([...bad,...(miss.length?["חסר: "+[...new Set(miss)].join(", ")]:[])])];continue}
     let cd;if(o.type==="epic")cd=o.codeV;else{const e=o.ep.code;if(next[e]==null)next[e]=Math.max(0,...U.filter(u=>u.epic===e&&u.code.includes("-")).map(u=>+u.code.split("-")[1]));cd=`${e}-${++next[e]}`}
     o.result="unit";o.notes=o.newArea?[`Area חדש: ${o.area}`]:[];
-    o.unit={code:cd,type:o.type,epic:o.ep?o.ep.code:cd,parent:o.par?o.par.code:null,title:o.title,desc:o.desc,dod:o.dod,owner:o.ownerK,prio:o.prioV,start:o.startV,due:o.dueV,dueType:o.dtV||"soft",dueWhy:o.dueWhy,area:o.areaK,status:"todo",path:[...ORDER],deliverable:o.type==="epic"?o.dod:"",sprint:o.type!=="epic"&&o.sprintV?SPRINT.n:0,created:now(),by:me,checklist:o.cl,comments:[],history:[],...(/^https?:\/\//.test(o.drive||"")?{drive:o.drive}:{})};
+    o.unit={code:cd,type:o.type,epic:o.ep?o.ep.code:cd,parent:o.par?o.par.code:null,title:o.title,desc:o.desc,dod:o.dod,owner:o.ownerK,prio:o.prioV,start:o.startV,due:o.dueV,dueType:o.dtV||"soft",dueWhy:o.dueWhy,area:o.areaK,status:o.stV,path:[...ORDER],deliverable:o.type==="epic"?o.dod:"",sprint:o.type!=="epic"&&o.sprintV?SPRINT.n:0,created:now(),by:me,checklist:o.cl,comments:[],history:[],...(/^https?:\/\//.test(o.drive||"")?{drive:o.drive}:{})};
   }
   // Blocked by is resolved after every row has its code, so it may point to any row in the file
   // several blockers per row, separated by | or ; or a line break
@@ -1274,7 +1286,9 @@ function importUnits(){
   $("#imp-go").onclick=()=>{if(!plan)return;const t=now();let nu=0,nd=0,nup=0;
     for(const o of plan){
       if(o.newArea&&o.result!=="skip")o.areaK=addArea(o.area);
-      if(o.result==="upd"){const u=o.unit;if(o.newArea)o.ch.area=addArea(o.newArea);Object.assign(u,o.ch);
+      if(o.result==="upd"){const u=o.unit;if(o.newArea)o.ch.area=addArea(o.newArea);
+        if(o.ch.status){(u.history=u.history||[]).push([t,me,`העביר סטטוס ${ST[u.status][0]} ← ${ST[o.ch.status][0]} (בייבוא)`,""]);if(o.ch.status==="done"&&u.state==="block")o.ch.state=null}
+        Object.assign(u,o.ch);
         const extra=[o.comment?"תגובה":"",o.outV?"תוצר":""].filter(Boolean);
         (u.history=u.history||[]).push([t,me,`עודכנה בייבוא מהקובץ ${fname}${o.names.length?` (${o.names.join(", ")})`:""}${extra.length?`${o.names.length?" ו":" · "}${extra.join(" ו")}`:""}`,""]);nup++}
       if(o.result==="unit"){o.unit.area=o.areaK;o.unit.history.push([t,me,`נוצרה בייבוא מהקובץ ${fname}`,""]);U.push(o.unit);nu++}
